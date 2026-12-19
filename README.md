@@ -16,7 +16,7 @@ The Message button starts a muted LiveKit room; the green answer button starts t
 
 Create a Vercel project with **Root Directory `web`** and Framework Preset **Next.js**. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` as server environment variables. Set `CSR_ENABLE_GUEST_ACCESS=true` only when you intend to accept anonymous support calls. The token route ignores client-supplied identity, room, and metadata; it creates a short lived guest token with no customer or operator privileges. Do not set `MTS_SUPER_ADMIN_KEY` on Vercel. Protect or rate limit the public token endpoint before enabling it on an unrestricted public domain, since each call consumes LiveKit resources.
 
-Deploy the Python worker separately with the existing [Dockerfile](Dockerfile) to LiveKit Cloud. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `MTS_API_BASE_URL`, and `MTS_SUPER_ADMIN_KEY` for that worker. Set `MTS_OPERATOR_EMAIL_ALLOWLIST` only if a trusted backend will issue authenticated operator dispatches. The worker needs persistent connections and cannot run as a Vercel function. Both deployments must use the same LiveKit project.
+The Python worker runs on the MTS Portal VM. A push to `main` tests it and, once the repository variable `DEPLOY_PRODUCTION` is `true`, deploys it through `.github/workflows/main.yml`. The VM setup, service unit and recovery steps are in the portal repository under `deploy/`. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `MTS_API_BASE_URL`, and `MTS_SUPER_ADMIN_KEY` for that worker. Set `MTS_OPERATOR_EMAIL_ALLOWLIST` only if a trusted backend will issue authenticated operator dispatches. Both deployments must use the same LiveKit project.
 
 For account support, add a portal-authenticated token route that binds the verified customer ID and email to the dispatch. For staff tools, use individual staff authentication and the operator allowlist. The public guest route must never accept either scope from the browser.
 
@@ -78,8 +78,8 @@ For account support, add a portal-authenticated token route that binds the verif
 
 Sarah's main CSR system prompt is [src/csr_system_prompt.md](src/csr_system_prompt.md), copied from the supplied brief. `src/agent.py` appends the current deployment's tool and account scope for guest, verified customer, or allowlisted operator sessions. The prompt describes some workflows that this agent cannot execute; only registered tools and verified API results establish current capabilities. There is no separate `KNOWLEDGE.md` loaded in this deployment.
 
-The agent uses the MTS portal API at `MTS_API_BASE_URL` (default:
-`https://mts.192-888-702-801.site`). Set `MTS_SUPER_ADMIN_KEY` in the local
+The agent uses the MTS portal API at `MTS_API_BASE_URL`, which is required and
+must use HTTPS; the worker does not start without it. Set `MTS_SUPER_ADMIN_KEY` in the local
 ignored `.env.local` file and in your LiveKit Cloud deployment secrets. The
 key is sent as a Bearer token on each API call. Never put it in source code,
 LiveKit job metadata, browser code, or a participant token.

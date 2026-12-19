@@ -11,13 +11,19 @@ class MTSAPIError(Exception):
     """Safe error text to show to the voice agent."""
 
 
+def api_base_url() -> str:
+    """The portal this worker calls. Required: there is no default host."""
+    url = os.getenv("MTS_API_BASE_URL", "").strip().rstrip("/")
+    if not url:
+        raise MTSAPIError("MTS_API_BASE_URL is not set")
+    if not url.startswith("https://"):
+        raise MTSAPIError("MTS_API_BASE_URL must use HTTPS")
+    return url
+
+
 class MTSAPI:
     def __init__(self) -> None:
-        self.base_url = os.getenv(
-            "MTS_API_BASE_URL", "https://mts.192-888-702-801.site"
-        ).rstrip("/")
-        if not self.base_url.startswith("https://"):
-            raise MTSAPIError("MTS_API_BASE_URL must use HTTPS")
+        self.base_url = api_base_url()
 
     async def request(
         self,

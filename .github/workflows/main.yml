@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, migration/azure-vm]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # Holds no production credentials: pull requests run this too.
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      # The VM uses Ubuntu 24.04's Python.
+      - run: uv sync --locked --python 3.12
+      - run: uv run ruff check src tests
+      - run: uv run pytest
+      - name: Package the release
+        id: package
+        run: |
+          git archive --format=tar.gz -o "mts-agent-$GITHUB_SHA.tar.gz" "$GITHUB_SHA" \
+            src pyproject.toml uv.lock README.md
+          echo "sha256=$(sha256sum "mts-agent-$GITHUB_SHA.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push'
+        with:
+          name: release
+          path: mts-agent-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+
+  # Off until the repository variable DEPLOY_PRODUCTION is "true" (set it at
+  # cutover). The VM finishes calls in progress before it switches.
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_PRODUCTION == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    concurrency:
+      group: deploy-vm
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # sign in to Azure without a stored password
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Open SSH for this runner
+        run: deploy/ssh-rule.sh open
+      - name: Deploy
+        run: deploy/send-release.sh agent "$GITHUB_SHA" "$SHA256" "mts-agent-$GITHUB_SHA.tar.gz"
+        env:
+          SHA256: ${{ needs.check.outputs.sha256 }}
+          MTS_HOST: ${{ vars.MTS_HOST }}
+          MTS_HOST_KEY: ${{ vars.MTS_HOST_KEY }}
+          MTS_DEPLOY_KEY: ${{ secrets.MTS_DEPLOY_KEY }}
+      - name: Close SSH again
+        if: always()
+        run: deploy/ssh-rule.sh close

@@ -7,7 +7,12 @@ import pytest
 
 import agent as agent_module
 from agent import DefaultAgent, OperatorAgent
-from mts_api import MTSAPIError
+from mts_api import MTSAPIError, api_base_url
+
+
+@pytest.fixture(autouse=True)
+def portal_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MTS_API_BASE_URL", "https://portal.example.com")
 
 
 class FakeAPI:
@@ -114,3 +119,17 @@ async def test_customer_delete_requires_frontend_confirmation(
     with pytest.raises(MTSAPIError, match="requires staff confirmation"):
         await agent.delete_mts_customer._func(agent)
     assert not any(method == "DELETE" for method, _, _ in api.calls)
+
+
+@pytest.mark.parametrize("value", ["", "http://portal.example.com"])
+def test_api_address_is_required_and_https(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MTS_API_BASE_URL", value)
+    with pytest.raises(MTSAPIError, match="MTS_API_BASE_URL"):
+        api_base_url()
+
+
+def test_worker_registers_the_name_the_portal_dispatches() -> None:
+    assert agent_module.AGENT_NAME == "mts-agent"
+    assert agent_module.server._agent_name == "mts-agent"

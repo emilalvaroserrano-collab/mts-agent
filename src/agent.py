@@ -23,7 +23,13 @@ from livekit.plugins import (
     ai_coustics,
 )
 
-from mts_api import MTSAPI, MTSAPIError, customer_list, customer_record
+from mts_api import (
+    MTSAPI,
+    MTSAPIError,
+    api_base_url,
+    customer_list,
+    customer_record,
+)
 
 logger = logging.getLogger("agent-mts-agent")
 
@@ -598,10 +604,19 @@ class OperatorAgent(DefaultAgent):
         return result
 
 
-server = AgentServer()
+# The portal dispatches this name (src/lib/portal/livekit-call.server.ts there).
+AGENT_NAME = "mts-agent"
+
+server = AgentServer(
+    # Status page on port 8081, for the deploy script and health check only.
+    host=os.getenv("AGENT_STATUS_HOST", "127.0.0.1"),
+    # On SIGTERM, let calls in progress finish for up to 14 minutes. systemd
+    # kills the service after 15 (deploy/vm/systemd in the portal repository).
+    drain_timeout=14 * 60,
+)
 
 
-@server.rtc_session(agent_name="mts-agent-ai")
+@server.rtc_session(agent_name=AGENT_NAME)
 async def entrypoint(ctx: JobContext):
     try:
         metadata = json.loads(ctx.job.metadata or "{}")
@@ -653,4 +668,5 @@ async def entrypoint(ctx: JobContext):
 
 
 if __name__ == "__main__":
+    api_base_url()  # fail at startup, not during the first call
     cli.run_app(server)

@@ -80,6 +80,9 @@ WORKDIR /app
 # This improves security by not running as root
 USER appuser
 
+# The status page must be reachable from outside the container.
+ENV AGENT_STATUS_HOST=0.0.0.0
+
 # Run the AgentServer using UV
 # UV will activate the virtual environment and run the agent.
 # The "start" command tells the AgentServer to connect to LiveKit and begin waiting for jobs.

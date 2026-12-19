@@ -1,3 +1,4 @@
 {
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "git": { "deploymentEnabled": { "migration/azure-vm": false } }
 }
