@@ -139,6 +139,7 @@ def test_voice_model_is_gemini_live(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     options = agent_module.voice_model()._opts
     assert (options.model, options.voice) == ("gemini-3.8-live", "Aoede")
+    assert options.api_version == "v1beta"
 
 
 def test_agent_can_search_the_web_next_to_its_own_tools() -> None:

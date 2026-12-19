@@ -617,6 +617,8 @@ def voice_model() -> google.realtime.RealtimeModel:
         model="gemini-3.8-live",
         voice="Aoede",
         api_key=os.environ["GEMINI_API_KEY"],
+        # The library's default version has no Live endpoint and answers 404.
+        api_version="v1beta",
         # Long calls keep their recent part instead of hitting the context limit.
         context_window_compression=types.ContextWindowCompressionConfig(
             trigger_tokens=104857,
