@@ -13,7 +13,7 @@ dependencies = [
     "python-dotenv",
     "python-handlebars",
     "httpx>=0.27,<1",
-    "livekit-plugins-xai>=1.8.8,<1.9",
+    "livekit-plugins-google>=1.8.8,<1.9",
 ]
 
 [dependency-groups]

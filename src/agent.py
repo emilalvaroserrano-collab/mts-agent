@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from dotenv import load_dotenv
+from google.genai import types
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -17,7 +18,7 @@ from livekit.agents import (
     function_tool,
     get_job_context,
 )
-from livekit.plugins import xai
+from livekit.plugins import google
 
 from mts_api import (
     MTSAPI,
@@ -77,6 +78,7 @@ class DefaultAgent(Agent):
         self._verified_customer: dict[str, Any] | None = None
         super().__init__(
             instructions=build_csr_instructions(customer_id, email, operator),
+            tools=[google.tools.GoogleSearch()],
         )
 
     async def _account(self) -> int:
@@ -603,6 +605,26 @@ class OperatorAgent(DefaultAgent):
 # The portal dispatches this name (src/lib/portal/livekit-call.server.ts there).
 AGENT_NAME = "mts-agent"
 
+
+
+def voice_model() -> google.realtime.RealtimeModel:
+    """Gemini Live, called directly with GEMINI_API_KEY.
+
+    LiveKit's own model gateway and noise filters only work with LiveKit Cloud;
+    this worker uses the LiveKit server on the same VM.
+    """
+    return google.realtime.RealtimeModel(
+        model="gemini-3.8-live",
+        voice="Aoede",
+        api_key=os.environ["GEMINI_API_KEY"],
+        # Long calls keep their recent part instead of hitting the context limit.
+        context_window_compression=types.ContextWindowCompressionConfig(
+            trigger_tokens=104857,
+            sliding_window=types.SlidingWindow(target_tokens=52428),
+        ),
+    )
+
+
 server = AgentServer(
     # Status page on port 8081, for the deploy script and health check only.
     host=os.getenv("AGENT_STATUS_HOST", "127.0.0.1"),
@@ -636,13 +658,7 @@ async def entrypoint(ctx: JobContext):
         metadata.get("mts_operator") is True and email and email.casefold() in allowlist
     )
     session = AgentSession(
-        # Straight to xAI with XAI_API_KEY. LiveKit's own gateway for this model, and
-        # its noise filters, only work with LiveKit Cloud; this worker uses the
-        # LiveKit server on the same VM.
-        llm=xai.realtime.RealtimeModel(
-            model="grok-voice-3.0",
-            voice="carina",
-        ),
+        llm=voice_model(),
     )
 
     await session.start(
@@ -662,6 +678,6 @@ async def entrypoint(ctx: JobContext):
 if __name__ == "__main__":
     # Fail at startup, not during the first call.
     api_base_url()
-    if not os.getenv("XAI_API_KEY"):
-        raise SystemExit("XAI_API_KEY is not set")
+    if not os.getenv("GEMINI_API_KEY"):
+        raise SystemExit("GEMINI_API_KEY is not set")
     cli.run_app(server)

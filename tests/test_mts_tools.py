@@ -133,3 +133,15 @@ def test_api_address_is_required_and_https(
 def test_worker_registers_the_name_the_portal_dispatches() -> None:
     assert agent_module.AGENT_NAME == "mts-agent"
     assert agent_module.server._agent_name == "mts-agent"
+
+
+def test_voice_model_is_gemini_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    options = agent_module.voice_model()._opts
+    assert (options.model, options.voice) == ("gemini-3.8-live", "Aoede")
+
+
+def test_agent_can_search_the_web_next_to_its_own_tools() -> None:
+    names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
+    assert "gemini_google_search" in names
+    assert "create_mts_ticket" in names

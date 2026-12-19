@@ -43,7 +43,7 @@ The Next.js app in `web/` deploys to Vercel:
 
 ### Python worker — the MTS Portal VM
 
-The worker runs as `mts-agent` under systemd and connects to the LiveKit server on the same VM; the portal repository's `deploy/` has the setup. It needs `XAI_API_KEY`, `MTS_API_BASE_URL` and `MTS_SUPER_ADMIN_KEY`. Do not add LiveKit Cloud features (the `inference` module, cloud noise filters): that server does not have them.
+The worker runs as `mts-agent` under systemd and connects to the LiveKit server on the same VM; the portal repository's `deploy/` has the setup. It needs `GEMINI_API_KEY`, `MTS_API_BASE_URL` and `MTS_SUPER_ADMIN_KEY`. Do not add LiveKit Cloud features (the `inference` module, cloud noise filters): that server does not have them.
 
 ## Testing agent behavior
 
