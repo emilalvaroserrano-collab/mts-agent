@@ -142,7 +142,11 @@ def test_voice_model_is_gemini_live(monkeypatch: pytest.MonkeyPatch) -> None:
     assert options.api_version == "v1beta"
 
 
-def test_agent_can_search_the_web_next_to_its_own_tools() -> None:
+@pytest.mark.parametrize(("setting", "expected"), [("", False), ("true", True)])
+def test_web_search_is_opt_in(
+    setting: str, expected: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_WEB_SEARCH", setting)
     names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
-    assert "gemini_google_search" in names
+    assert ("gemini_google_search" in names) is expected
     assert "create_mts_ticket" in names

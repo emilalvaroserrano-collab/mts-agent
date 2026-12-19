@@ -13,6 +13,8 @@ from livekit.agents import (
     AudioConfig,
     BackgroundAudioPlayer,
     BuiltinAudioClip,
+    CloseEvent,
+    CloseReason,
     JobContext,
     cli,
     function_tool,
@@ -64,6 +66,16 @@ This session has no verified customer account. Offer general support and help th
     return "\n\n".join((CSR_SYSTEM_PROMPT, runtime_rules, scope))
 
 
+def web_search() -> list[google.tools.GoogleSearch]:
+    """Google Search, when AGENT_WEB_SEARCH=true.
+
+    Off by default: on a Google plan without it, Gemini refuses the whole call
+    ("exceeded your current quota"), not just the search.
+    """
+    on = os.getenv("AGENT_WEB_SEARCH", "").strip().lower() == "true"
+    return [google.tools.GoogleSearch()] if on else []
+
+
 class DefaultAgent(Agent):
     def __init__(
         self,
@@ -78,7 +90,7 @@ class DefaultAgent(Agent):
         self._verified_customer: dict[str, Any] | None = None
         super().__init__(
             instructions=build_csr_instructions(customer_id, email, operator),
-            tools=[google.tools.GoogleSearch()],
+            tools=web_search(),
         )
 
     async def _account(self) -> int:
@@ -662,6 +674,13 @@ async def entrypoint(ctx: JobContext):
     session = AgentSession(
         llm=voice_model(),
     )
+
+    @session.on("close")
+    def leave_after_failure(event: CloseEvent) -> None:
+        # Without this the caller keeps hearing office sound and nobody answers.
+        if event.reason == CloseReason.ERROR:
+            logger.error("the voice model failed, so the agent is leaving the call")
+            ctx.shutdown(reason="voice model failed")
 
     await session.start(
         agent=(OperatorAgent if operator else DefaultAgent)(
