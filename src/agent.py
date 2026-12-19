@@ -16,12 +16,8 @@ from livekit.agents import (
     cli,
     function_tool,
     get_job_context,
-    inference,
-    room_io,
 )
-from livekit.plugins import (
-    ai_coustics,
-)
+from livekit.plugins import xai
 
 from mts_api import (
     MTSAPI,
@@ -640,8 +636,11 @@ async def entrypoint(ctx: JobContext):
         metadata.get("mts_operator") is True and email and email.casefold() in allowlist
     )
     session = AgentSession(
-        llm=inference.RealtimeModel(
-            model="xai/grok-voice-3.0",
+        # Straight to xAI with XAI_API_KEY. LiveKit's own gateway for this model, and
+        # its noise filters, only work with LiveKit Cloud; this worker uses the
+        # LiveKit server on the same VM.
+        llm=xai.realtime.RealtimeModel(
+            model="grok-voice-3.0",
             voice="carina",
         ),
     )
@@ -651,13 +650,6 @@ async def entrypoint(ctx: JobContext):
             customer_id, email, operator
         ),
         room=ctx.room,
-        room_options=room_io.RoomOptions(
-            audio_input=room_io.AudioInputOptions(
-                noise_cancellation=ai_coustics.audio_enhancement(
-                    model=ai_coustics.EnhancerModel.QUAIL_VF_S,
-                ),
-            ),
-        ),
     )
 
     background_audio = BackgroundAudioPlayer(
@@ -668,5 +660,8 @@ async def entrypoint(ctx: JobContext):
 
 
 if __name__ == "__main__":
-    api_base_url()  # fail at startup, not during the first call
+    # Fail at startup, not during the first call.
+    api_base_url()
+    if not os.getenv("XAI_API_KEY"):
+        raise SystemExit("XAI_API_KEY is not set")
     cli.run_app(server)

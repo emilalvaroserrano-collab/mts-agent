@@ -1,6 +1,6 @@
 # MTS Support Call
 
-A phone-style support screen with voice and typed chat. The `web/` Next.js app runs on Vercel; the persistent Python agent in `src/agent.py` runs on LiveKit Cloud or a separate worker host. Guest sessions can answer general questions and offer approved MTS page links. Account records and operator tools require a separate trusted authentication flow.
+A phone-style support screen with voice and typed chat. The `web/` Next.js app runs on Vercel; the persistent Python agent in `src/agent.py` runs on the MTS Portal VM, connected to the LiveKit server there. Guest sessions can answer general questions and offer approved MTS page links. Account records and operator tools require a separate trusted authentication flow.
 
 ## Run locally
 
@@ -16,7 +16,7 @@ The Message button starts a muted LiveKit room; the green answer button starts t
 
 Create a Vercel project with **Root Directory `web`** and Framework Preset **Next.js**. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` as server environment variables. Set `CSR_ENABLE_GUEST_ACCESS=true` only when you intend to accept anonymous support calls. The token route ignores client-supplied identity, room, and metadata; it creates a short lived guest token with no customer or operator privileges. Do not set `MTS_SUPER_ADMIN_KEY` on Vercel. Protect or rate limit the public token endpoint before enabling it on an unrestricted public domain, since each call consumes LiveKit resources.
 
-The Python worker runs on the MTS Portal VM. A push to `main` tests it and, once the repository variable `DEPLOY_PRODUCTION` is `true`, deploys it through `.github/workflows/main.yml`. The VM setup, service unit and recovery steps are in the portal repository under `deploy/`. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `MTS_API_BASE_URL`, and `MTS_SUPER_ADMIN_KEY` for that worker. Set `MTS_OPERATOR_EMAIL_ALLOWLIST` only if a trusted backend will issue authenticated operator dispatches. Both deployments must use the same LiveKit project.
+The Python worker runs on the MTS Portal VM. A push to `main` tests it and, once the repository variable `DEPLOY_PRODUCTION` is `true`, deploys it through `.github/workflows/main.yml`. The VM setup, service unit and recovery steps are in the portal repository under `deploy/`. Configure `XAI_API_KEY`, `MTS_API_BASE_URL` and `MTS_SUPER_ADMIN_KEY` for that worker; the VM supplies the LiveKit settings. The voice model is called directly at xAI, because LiveKit's own model gateway and noise filters need LiveKit Cloud. Set `MTS_OPERATOR_EMAIL_ALLOWLIST` only if a trusted backend will issue authenticated operator dispatches. Both deployments must use the same LiveKit project.
 
 For account support, add a portal-authenticated token route that binds the verified customer ID and email to the dispatch. For staff tools, use individual staff authentication and the operator allowlist. The public guest route must never accept either scope from the browser.
 
@@ -57,7 +57,7 @@ For account support, add a portal-authenticated token route that binds the verif
    ```console
    uv run python src/agent.py download-files
    ```
-   This downloads the model files used by the audio enhancement and noise cancellation plugins. [VAD](https://docs.livekit.io/agents/logic/turns/vad/) and [turn detection](https://docs.livekit.io/agents/logic/turns/turn-detector/) run in LiveKit Inference, so they need no local models.
+   This downloads any model files the installed plugins need.
 
 4. **Test your agent:**
    ```console
@@ -80,7 +80,7 @@ Sarah's main CSR system prompt is [src/csr_system_prompt.md](src/csr_system_prom
 
 The agent uses the MTS portal API at `MTS_API_BASE_URL`, which is required and
 must use HTTPS; the worker does not start without it. Set `MTS_SUPER_ADMIN_KEY` in the local
-ignored `.env.local` file and in your LiveKit Cloud deployment secrets. The
+ignored `.env.local` file and in the Azure key vault for the VM. The
 key is sent as a Bearer token on each API call. Never put it in source code,
 LiveKit job metadata, browser code, or a participant token.
 

@@ -20,7 +20,7 @@ MTS support voice agent (LiveKit Agents, Python) in `src/`, plus a Next.js web c
 ## Local development
 
 1. `uv sync`
-2. `uv run python src/agent.py download-files` — downloads ai-coustics noise-cancellation models (VAD/turn detection run server-side)
+2. `uv run python src/agent.py download-files` — downloads any model files the plugins need (none today)
 3. Terminal 1: `uv run python src/agent.py dev` — connects to LiveKit Cloud; use a non-production project to avoid affecting traffic
 4. Terminal 2: `cd web && npm ci && npm run dev`, then open `http://localhost:3000` with `CSR_ENABLE_GUEST_ACCESS=true` in `.env.local`
 5. Terminal-only chat: `uv run python src/agent.py console`
@@ -41,9 +41,9 @@ The Next.js app in `web/` deploys to Vercel:
 4. Connect the GitHub repo and deploy. The token route at `/api/token` issues short-lived guest tokens; it ignores client-supplied identity, room, and metadata.
 5. Protect or rate-limit the public token endpoint before enabling it on an unrestricted public domain — each call consumes LiveKit resources.
 
-### Python worker — LiveKit Cloud (separate deployment)
+### Python worker — the MTS Portal VM
 
-Deploy the Python worker via the `Dockerfile` to LiveKit Cloud — it needs persistent connections and cannot run as a Vercel function. Configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `MTS_API_BASE_URL`, and `MTS_SUPER_ADMIN_KEY`. Set `MTS_OPERATOR_EMAIL_ALLOWLIST` only if a trusted backend will issue authenticated operator dispatches. Both deployments must use the same LiveKit project.
+The worker runs as `mts-agent` under systemd and connects to the LiveKit server on the same VM; the portal repository's `deploy/` has the setup. It needs `XAI_API_KEY`, `MTS_API_BASE_URL` and `MTS_SUPER_ADMIN_KEY`. Do not add LiveKit Cloud features (the `inference` module, cloud noise filters): that server does not have them.
 
 ## Testing agent behavior
 
