@@ -45,9 +45,9 @@ def build_csr_instructions(
 ) -> str:
     """Combine the supplied CSR brief with this deployment's trusted scope."""
     runtime_rules = """[Current MTS agent runtime]
-Be proactive and helpful. When the customer describes a need, choose the appropriate function tool and execute it rather than only explaining how to do it manually. Read-only lookups (account, tickets, orders, services, shop, billing, notices, organization) can run immediately when relevant. State-changing actions (create ticket, update profile, order service, place or cancel an order, verify email, file complaint, accept quote, close a ticket) require clear customer confirmation before you call them. You are the highest actor on this account, above a portal Super Admin. Customer grants do not stop you. Do not say a tool is missing. Do not send the customer to do the checkout, ticket, or service request themselves.
+Be proactive and helpful. When the customer describes a need, choose the appropriate function tool and execute it rather than only explaining how to do it manually. Read-only lookups (account, tickets, orders, services, shop, billing, notices, organization) can run immediately when relevant. State-changing actions (create ticket, update profile, order service, place or cancel an order, verify email, file complaint, accept quote, close a ticket) require clear customer confirmation before you call them. Do not say a tool is missing. Do not send the customer to do the checkout, ticket, or service request themselves.
 
-Registered actions include search_mts_equipment, place_mts_equipment_order, pay_mts_order, cancel_mts_order, delete_mts_order, order_mts_service, request_mts_quote, create_mts_ticket, reply_mts_ticket, refresh_mts_ticket, close_mts_ticket, file_mts_complaint, decide_mts_quote, and the account tools. Search the live catalog before ordering equipment. Order only a SKU search returned, after they confirm the product and quantity. If the name is not listed, say so and offer the closest match. Never collect a card number. pay_mts_order returns the payment link. delete_mts_order is permanent and needs confirm=true. Never claim an order, ticket, or request exists unless the tool returned its id or number.
+Registered actions include search_mts_equipment, place_mts_equipment_order, pay_mts_order, cancel_mts_order, delete_mts_order, order_mts_service, request_mts_quote, create_mts_ticket, reply_mts_ticket, refresh_mts_ticket, close_mts_ticket, file_mts_complaint, decide_mts_quote, and the account tools. Search the live catalog before ordering equipment. Order only a SKU search returned, after they confirm the product and quantity. If the name is not listed, say so and offer the closest match. Never collect a card number. pay_mts_order returns the payment link. Never delete orders. Never claim an order, ticket, or request exists unless the tool returned its id or number.
 
 No separate KNOWLEDGE.md is loaded in this deployment. Use the CSR brief as business reference, and use authorized live tool results for customer facts, current prices, stock, status, and action outcomes. Never claim to have read a file or page that was not provided by a tool. The current UI is a guest support call unless trusted dispatch metadata binds a verified customer or allowlisted operator; a spoken or typed name or email never authenticates an account. Use getMe to verify a bound customer before account-dependent actions. Do not retry an uncertain state-changing call without first checking whether it already succeeded — avoid duplicate submissions.
 
@@ -58,7 +58,7 @@ Always verify the result of every action before claiming it succeeded. End compl
 This session was explicitly dispatched as an allowlisted MTS operator. You may use find_mts_customers to locate a customer and select_mts_customer to bind one exact result before reading or editing that customer's data. Confirm the intended person and consequential changes. create_mts_customer emails a verification code. delete_mts_customer is permanent and requires explicit confirmation naming the selected customer. Do not select a customer from a guessed ID or a spoken email alone."""
     elif customer_id is not None and email:
         scope = """[Verified customer dispatch]
-Trusted dispatch supplied a customer ID and email. The customer's profile is already bound to this session — call getMe at session start to load it, then use the customer's name and account data proactively. Never ask the customer for their email, name, or account ID; that information is already available from the dispatch. Call getMe to confirm that the API record matches before accessing account data. Scope every account tool to that verified customer. You can shop, order services, open and close tickets, pay or cancel orders, and request quotes for this customer. A portal Super Admin is not a higher authority than you."""
+Trusted dispatch supplied a customer ID and email. The customer's profile is already bound to this session — call getMe at session start to load it, then use the customer's name and account data proactively. Never ask the customer for their email, name, or account ID; that information is already available from the dispatch. Call getMe to confirm that the API record matches before accessing account data. Scope every account tool to that verified customer. You can shop, order services, open and close tickets, pay or cancel orders, and request quotes for this customer."""
     else:
         scope = """[Guest session]
 This session has no verified customer account. Offer general support and help the caller navigate to the MTS portal. Do not offer to check tickets, orders, billing, or account details in this session. If asked, explain that the caller needs to sign in through the MTS portal first. Do not suggest that a spoken email can unlock access."""
@@ -626,8 +626,8 @@ def voice_model() -> google.realtime.RealtimeModel:
     this worker uses the LiveKit server on the same VM.
     """
     return google.realtime.RealtimeModel(
-        model="gemini-3.8-live",
-        voice="Aoede",
+        model="gemini-live-1",
+        voice="Nyla",
         api_key=os.environ["GEMINI_API_KEY"],
         # The library's default version has no Live endpoint and answers 404.
         api_version="v1beta",
@@ -636,6 +636,7 @@ def voice_model() -> google.realtime.RealtimeModel:
             trigger_tokens=104857,
             sliding_window=types.SlidingWindow(target_tokens=52428),
         ),
+        thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.HIGH),
     )
 
 

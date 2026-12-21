@@ -138,8 +138,9 @@ def test_worker_registers_the_name_the_portal_dispatches() -> None:
 def test_voice_model_is_gemini_live(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     options = agent_module.voice_model()._opts
-    assert (options.model, options.voice) == ("gemini-3.8-live", "Aoede")
+    assert (options.model, options.voice) == ("gemini-live-1", "Nyla")
     assert options.api_version == "v1beta"
+    assert options.thinking_config.thinking_level == "HIGH"
 
 
 @pytest.mark.parametrize(("setting", "expected"), [("", False), ("true", True)])
