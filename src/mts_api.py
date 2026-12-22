@@ -21,9 +21,22 @@ def api_base_url() -> str:
     return url
 
 
+def _error_text(response: httpx.Response) -> str:
+    """The portal's own explanation, which tells the agent what to do next."""
+    try:
+        message = response.json().get("error")
+    except (ValueError, AttributeError):
+        message = None
+    if isinstance(message, str) and message.strip():
+        return f"MTS API refused (HTTP {response.status_code}): {message.strip()[:300]}"
+    return f"MTS API returned HTTP {response.status_code}"
+
+
 class MTSAPI:
-    def __init__(self) -> None:
+    def __init__(self, key: str | None = None) -> None:
         self.base_url = api_base_url()
+        # A voice call brings its own key, valid for that caller's account only.
+        self.key = key
 
     async def request(
         self,
@@ -33,7 +46,9 @@ class MTSAPI:
         params: dict[str, str] | None = None,
         body: dict[str, Any] | None = None,
     ) -> Any:
-        key = os.getenv("MTS_SUPER_ADMIN_KEY")
+        # None: the operator's key from the environment. "": no key at all, so a
+        # customer call without its own key never falls back to a wider one.
+        key = os.getenv("MTS_SUPER_ADMIN_KEY") if self.key is None else self.key
         if not key:
             raise MTSAPIError("The MTS API key is not configured")
         if not path.startswith("/api/agent/customers"):
@@ -64,7 +79,7 @@ class MTSAPI:
                 if response.is_redirect:
                     raise MTSAPIError("MTS API unexpectedly redirected the request")
                 if response.is_error:
-                    raise MTSAPIError(f"MTS API returned HTTP {response.status_code}")
+                    raise MTSAPIError(_error_text(response))
                 try:
                     return response.json()
                 except ValueError as exc:

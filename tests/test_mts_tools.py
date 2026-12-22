@@ -1,5 +1,6 @@
 """Security and request-shape checks for the privileged MTS integration."""
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -151,3 +152,30 @@ def test_web_search_is_opt_in(
     names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
     assert ("gemini_google_search" in names) is expected
     assert "create_mts_ticket" in names
+
+
+def test_customer_call_never_uses_the_operator_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MTS_SUPER_ADMIN_KEY", "mts_operator_key")
+    with_key = DefaultAgent(42, "dana@example.com", call_key="mtscall_abc.def")
+    without_key = DefaultAgent(42, "dana@example.com")
+    assert with_key.api.key == "mtscall_abc.def"
+    assert without_key.api.key == ""
+    with pytest.raises(MTSAPIError, match="not configured"):
+        asyncio.run(without_key.api.request("GET", "/api/agent/customers/42"))
+
+
+def test_instructions_name_the_caller() -> None:
+    text = agent_module.build_csr_instructions(
+        42, "dana@example.com", False, "Dana Cruz", "Acme Clinic"
+    )
+    assert "The caller is name Dana Cruz; email dana@example.com; company Acme Clinic; customer id 42." in text
+    assert "{caller}" not in text
+
+
+def test_screen_tools_are_registered() -> None:
+    names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
+    for tool in ("read_screen", "go_to_page", "point_at", "click", "type_text", "search_page", "scroll_page"):
+        assert tool in names
+    assert "open_mts_website" not in names

@@ -41,13 +41,17 @@ CSR_SYSTEM_PROMPT = (
 
 
 def build_csr_instructions(
-    customer_id: int | None, email: str | None, operator: bool
+    customer_id: int | None,
+    email: str | None,
+    operator: bool,
+    name: str = "",
+    company: str = "",
 ) -> str:
     """Combine the supplied CSR brief with this deployment's trusted scope."""
     runtime_rules = """[Current MTS agent runtime]
 Be proactive and helpful. When the customer describes a need, choose the appropriate function tool and execute it rather than only explaining how to do it manually. Read-only lookups (account, tickets, orders, services, shop, billing, notices, organization) can run immediately when relevant. State-changing actions (create ticket, update profile, order service, place or cancel an order, verify email, file complaint, accept quote, close a ticket) require clear customer confirmation before you call them. Do not say a tool is missing. Do not send the customer to do the checkout, ticket, or service request themselves.
 
-Registered actions include search_mts_equipment, place_mts_equipment_order, pay_mts_order, cancel_mts_order, delete_mts_order, order_mts_service, request_mts_quote, create_mts_ticket, reply_mts_ticket, refresh_mts_ticket, close_mts_ticket, file_mts_complaint, decide_mts_quote, and the account tools. Search the live catalog before ordering equipment. Order only a SKU search returned, after they confirm the product and quantity. If the name is not listed, say so and offer the closest match. Never collect a card number. pay_mts_order returns the payment link. Never delete orders. Never claim an order, ticket, or request exists unless the tool returned its id or number.
+Account tools read and act through the MTS API: search_mts_equipment, pay_mts_order, request_mts_quote, create_mts_ticket, reply_mts_ticket, refresh_mts_ticket, close_mts_ticket, file_mts_complaint and the read tools. Screen tools work in the caller's portal page: read_screen, go_to_page, point_at, click, type_text, search_page, scroll_page. If an account tool answers that the customer completes something in the portal, do it on screen instead: go_to_page, fill the form with type_text, point_at the final button and ask them to press it. Search the live catalog before ordering equipment. Order only a SKU search returned, after they confirm the product and quantity. If the name is not listed, say so and offer the closest match. Never collect a card number. pay_mts_order returns the payment link. Never delete orders. Never claim an order, ticket, or request exists unless the tool returned its id or number.
 
 No separate KNOWLEDGE.md is loaded in this deployment. Use the CSR brief as business reference, and use authorized live tool results for customer facts, current prices, stock, status, and action outcomes. Never claim to have read a file or page that was not provided by a tool. The current UI is a guest support call unless trusted dispatch metadata binds a verified customer or allowlisted operator; a spoken or typed name or email never authenticates an account. Use getMe to verify a bound customer before account-dependent actions. Do not retry an uncertain state-changing call without first checking whether it already succeeded — avoid duplicate submissions.
 
@@ -58,7 +62,18 @@ Always verify the result of every action before claiming it succeeded. End compl
 This session was explicitly dispatched as an allowlisted MTS operator. You may use find_mts_customers to locate a customer and select_mts_customer to bind one exact result before reading or editing that customer's data. Confirm the intended person and consequential changes. create_mts_customer emails a verification code. delete_mts_customer is permanent and requires explicit confirmation naming the selected customer. Do not select a customer from a guessed ID or a spoken email alone."""
     elif customer_id is not None and email:
         scope = """[Verified customer dispatch]
-Trusted dispatch supplied a customer ID and email. The customer's profile is already bound to this session — call getMe at session start to load it, then use the customer's name and account data proactively. Never ask the customer for their email, name, or account ID; that information is already available from the dispatch. Call getMe to confirm that the API record matches before accessing account data. Scope every account tool to that verified customer. You can shop, order services, open and close tickets, pay or cancel orders, and request quotes for this customer."""
+Trusted dispatch supplied a customer ID and email.{caller} The customer's profile is already bound to this session — call getMe at session start to load it, then use the customer's name and account data proactively. Never ask the customer for their email, name, or account ID; that information is already available from the dispatch. Call getMe to confirm that the API record matches before accessing account data. Scope every account tool to that verified customer. You can read their tickets, orders, bills, services, quotes, complaints and notices, open and reply to tickets, file complaints, request quotes and send payment links. Placing or cancelling an order, ordering a service, deciding a quote and changing the profile or company are done by the customer on screen: open the page, fill it in with them, point at the button and let them press it."""
+        details = "; ".join(
+            part
+            for part in (
+                f"name {name}" if name else "",
+                f"email {email}",
+                f"company {company}" if company else "",
+                f"customer id {customer_id}",
+            )
+            if part
+        )
+        scope = scope.replace("{caller}", f" The caller is {details}.")
     else:
         scope = """[Guest session]
 This session has no verified customer account. Offer general support and help the caller navigate to the MTS portal. Do not offer to check tickets, orders, billing, or account details in this session. If asked, explain that the caller needs to sign in through the MTS portal first. Do not suggest that a spoken email can unlock access."""
@@ -82,14 +97,20 @@ class DefaultAgent(Agent):
         customer_id: int | None = None,
         email: str | None = None,
         operator: bool = False,
+        call_key: str | None = None,
+        name: str = "",
+        company: str = "",
     ) -> None:
-        self.api = MTSAPI()
+        # Operators use the environment's key; a customer call uses only its own.
+        self.api = MTSAPI() if operator else MTSAPI(call_key or "")
         self.customer_id = customer_id
         self.email = email
         self.operator = operator
         self._verified_customer: dict[str, Any] | None = None
         super().__init__(
-            instructions=build_csr_instructions(customer_id, email, operator),
+            instructions=build_csr_instructions(
+                customer_id, email, operator, name, company
+            ),
             tools=web_search(),
         )
 
@@ -454,41 +475,86 @@ class DefaultAgent(Agent):
             "POST", await self._path(f"/notices/{notice_id}/read")
         )
 
-    @function_tool()
-    async def open_mts_website(
-        self,
-        page: Literal["home", "shop", "portal", "tickets", "orders", "billing"],
-    ) -> Any:
-        """Prepare an MTS website link in the caller's browser panel."""
-        paths = {
-            "home": "/",
-            "shop": "/portal/shop",
-            "portal": "/portal",
-            "tickets": "/portal/tickets",
-            "orders": "/portal/orders",
-            "billing": "/portal/billing",
-        }
+    async def _browser(self, method: str, payload: dict[str, Any]) -> Any:
+        """Ask the caller's portal page to do one thing on their screen."""
         room = get_job_context().room
-        frontend = next(
+        caller = next(
             (
                 identity
                 for identity in room.remote_participants
-                if identity.startswith(("csr-", "visitor-"))
+                if identity.startswith(("customer-", "csr-", "visitor-"))
             ),
             None,
         )
-        if frontend is None:
-            raise MTSAPIError("No support browser is connected")
+        if caller is None:
+            raise MTSAPIError("The caller's portal page is not connected")
         try:
             response = await room.local_participant.perform_rpc(
-                destination_identity=frontend,
-                method="mts.openWebsite",
-                payload=json.dumps({"path": paths[page]}),
-                response_timeout=5.0,
+                destination_identity=caller,
+                method=method,
+                payload=json.dumps(payload),
+                response_timeout=8.0,
             )
         except Exception as exc:
-            raise MTSAPIError("The support browser did not accept the link") from exc
-        return {"browser": response, "note": "A link is ready for the visitor to open"}
+            message = getattr(exc, "message", "") or str(exc)
+            raise MTSAPIError(f"The page could not do that: {message[:200]}") from exc
+        try:
+            return json.loads(response)
+        except ValueError:
+            return {"result": response}
+
+    @function_tool()
+    async def read_screen(self) -> Any:
+        """Read what the caller sees now: page, headings, text, and numbered items (ref) to point at, click or type into."""
+        return await self._browser("mts.readScreen", {})
+
+    @function_tool()
+    async def go_to_page(
+        self,
+        page: Literal[
+            "home",
+            "tickets",
+            "new-ticket",
+            "shop",
+            "cart",
+            "orders",
+            "billing",
+            "services",
+            "quotes",
+            "complaints",
+            "notifications",
+            "organization",
+            "account",
+            "campaigns",
+        ],
+    ) -> Any:
+        """Open a portal page on the caller's screen and return what it shows."""
+        return await self._browser("mts.openPage", {"page": page})
+
+    @function_tool()
+    async def point_at(self, ref: str) -> Any:
+        """Highlight one item from read_screen on the caller's screen, so they see where to look."""
+        return await self._browser("mts.point", {"ref": ref})
+
+    @function_tool()
+    async def click(self, ref: str) -> Any:
+        """Click one item from read_screen (a link, tab or button). Buttons that order, pay, confirm, cancel or delete are left for the customer to press."""
+        return await self._browser("mts.click", {"ref": ref})
+
+    @function_tool()
+    async def type_text(self, ref: str, text: str) -> Any:
+        """Type into a field from read_screen, or pick an option in a dropdown. Never for passwords."""
+        return await self._browser("mts.type", {"ref": ref, "text": text})
+
+    @function_tool()
+    async def search_page(self, query: str) -> Any:
+        """Type into the search box on the current page (shop, tickets) and run the search."""
+        return await self._browser("mts.search", {"query": query})
+
+    @function_tool()
+    async def scroll_page(self, direction: Literal["up", "down", "top", "bottom"]) -> Any:
+        """Scroll the caller's page and return what is now on screen."""
+        return await self._browser("mts.scroll", {"direction": direction})
 
     async def on_enter(self):
         # Proactively load the bound customer profile so Sarah never asks
@@ -506,9 +572,9 @@ class DefaultAgent(Agent):
             and self.email
         ):
             name = profile.get("name") or str(profile.get("email", "")).split("@")[0]
-            greeting = f"Welcome back, {name}. I'm Sarah, your support agent. Your account is linked to this session. I can check your tickets and orders, update your profile, order services, file complaints, read notices, and more. What can I help you with today?"
+            greeting = f"Greet {name} by first name, say you're Sarah from Manage Tech Service, that you can see their account and their portal screen, and ask what you can help with. One or two short sentences."
         elif self.customer_id is not None and self.email:
-            greeting = "Welcome to Manage Tech Services. I'm Sarah, your support agent. Your account is linked to this session. I can check your tickets and orders, update your profile, order services, file complaints, read notices, and more. What can I help you with today?"
+            greeting = "Say you're Sarah from Manage Tech Service, that you can see their portal screen, and ask what you can help with. One or two short sentences."
         else:
             greeting = "Welcome to Manage Tech Services. I'm Sarah, your support agent. This is a guest session. I can answer general questions and point you to the right MTS pages. If you need to check tickets, orders, billing, or your account, please sign in through the MTS portal first. What would you like help with?"
         await self.session.generate_reply(
@@ -672,6 +738,10 @@ async def entrypoint(ctx: JobContext):
     operator = bool(
         metadata.get("mts_operator") is True and email and email.casefold() in allowlist
     )
+    call_key = metadata.get("mts_call_key")
+    call_key = call_key if isinstance(call_key, str) and call_key else None
+    caller_name = metadata.get("name") if isinstance(metadata.get("name"), str) else ""
+    company = metadata.get("company") if isinstance(metadata.get("company"), str) else ""
     session = AgentSession(
         llm=voice_model(),
     )
@@ -685,7 +755,7 @@ async def entrypoint(ctx: JobContext):
 
     await session.start(
         agent=(OperatorAgent if operator else DefaultAgent)(
-            customer_id, email, operator
+            customer_id, email, operator, call_key, caller_name[:120], company[:160]
         ),
         room=ctx.room,
     )
