@@ -179,3 +179,9 @@ def test_screen_tools_are_registered() -> None:
     for tool in ("read_screen", "go_to_page", "point_at", "click", "type_text", "search_page", "scroll_page"):
         assert tool in names
     assert "open_mts_website" not in names
+
+
+def test_control_tools_are_registered() -> None:
+    names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
+    for tool in ("take_control", "report_progress", "pause_control", "finish_task", "give_back_control"):
+        assert tool in names

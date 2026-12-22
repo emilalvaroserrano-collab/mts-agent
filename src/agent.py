@@ -504,6 +504,34 @@ class DefaultAgent(Agent):
             return {"result": response}
 
     @function_tool()
+    async def take_control(self, task: str) -> Any:
+        """Take control of the caller's portal page to do a task for them; their page locks and shows a Take Control button. Also resumes after they paused or took control, but only once they asked you to continue."""
+        return await self._browser("mts.control", {"action": "take", "task": task})
+
+    @function_tool()
+    async def report_progress(self, note: str) -> Any:
+        """Show a short progress line in the caller's control bar, such as 'Searching the catalog'."""
+        return await self._browser("mts.control", {"action": "progress", "note": note})
+
+    @function_tool()
+    async def pause_control(self, note: str = "") -> Any:
+        """Pause while you wait for the caller, for example before they press a final button."""
+        return await self._browser("mts.control", {"action": "pause", "note": note})
+
+    @function_tool()
+    async def finish_task(
+        self, outcome: Literal["completed", "failed"], summary: str
+    ) -> Any:
+        """End the task: show the verified result or the failure, then give the page back to the caller."""
+        action = "complete" if outcome == "completed" else "fail"
+        return await self._browser("mts.control", {"action": action, "note": summary})
+
+    @function_tool()
+    async def give_back_control(self) -> Any:
+        """Hand the page back at once. Call this immediately when the caller says stop, wait, or give me back control."""
+        return await self._browser("mts.control", {"action": "override"})
+
+    @function_tool()
     async def read_screen(self) -> Any:
         """Read what the caller sees now: page, headings, text, and numbered items (ref) to point at, click or type into."""
         return await self._browser("mts.readScreen", {})
