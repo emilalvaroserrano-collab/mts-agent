@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import os
@@ -19,6 +20,7 @@ from livekit.agents import (
     cli,
     function_tool,
     get_job_context,
+    room_io,
 )
 from livekit.plugins import google
 
@@ -710,6 +712,40 @@ class OperatorAgent(DefaultAgent):
 
 # The portal dispatches this name (src/lib/portal/livekit-call.server.ts there).
 AGENT_NAME = "mts-agent"
+# A caller who reloads or opens another portal page rejoins the same room.
+# Wait this long for them before ending the call.
+REJOIN_SECONDS = 120
+
+
+def caller_identity(customer_id: int | None) -> str | None:
+    """The portal names the caller customer-<id> (livekit-call.server.ts)."""
+    return f"customer-{customer_id}" if customer_id is not None else None
+
+
+def keep_call_for_rejoin(ctx: JobContext, identity: str | None) -> None:
+    """End the call only when the caller has been gone for REJOIN_SECONDS."""
+    pending: dict[str, asyncio.Task[None]] = {}
+
+    async def end_if_still_gone() -> None:
+        await asyncio.sleep(REJOIN_SECONDS)
+        logger.info("the caller did not come back, so the call ends")
+        ctx.shutdown(reason="caller left")
+
+    def is_caller(participant: Any) -> bool:
+        if identity is not None:
+            return participant.identity == identity
+        return not participant.identity.startswith("agent-")
+
+    @ctx.room.on("participant_disconnected")
+    def caller_left(participant: Any) -> None:
+        if is_caller(participant) and "timer" not in pending:
+            pending["timer"] = asyncio.create_task(end_if_still_gone())
+
+    @ctx.room.on("participant_connected")
+    def caller_back(participant: Any) -> None:
+        if is_caller(participant) and (timer := pending.pop("timer", None)):
+            timer.cancel()
+            logger.info("the caller rejoined")
 
 
 
@@ -786,7 +822,13 @@ async def entrypoint(ctx: JobContext):
             customer_id, email, operator, call_key, caller_name[:120], company[:160]
         ),
         room=ctx.room,
+        # Reloads and page changes drop the caller for a moment; keep the call.
+        room_options=room_io.RoomOptions(
+            close_on_disconnect=False,
+            participant_identity=None if operator else caller_identity(customer_id),
+        ),
     )
+    keep_call_for_rejoin(ctx, None if operator else caller_identity(customer_id))
 
     background_audio = BackgroundAudioPlayer(
         ambient_sound=AudioConfig(BuiltinAudioClip.OFFICE_AMBIENCE, volume=1.0),

@@ -185,3 +185,9 @@ def test_control_tools_are_registered() -> None:
     names = {getattr(tool, "id", "") for tool in DefaultAgent().tools}
     for tool in ("take_control", "report_progress", "pause_control", "finish_task", "give_back_control"):
         assert tool in names
+
+
+def test_caller_identity_matches_the_portal() -> None:
+    assert agent_module.caller_identity(42) == "customer-42"
+    assert agent_module.caller_identity(None) is None
+    assert agent_module.REJOIN_SECONDS >= 60
