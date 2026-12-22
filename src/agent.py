@@ -817,6 +817,9 @@ async def entrypoint(ctx: JobContext):
             logger.error("the voice model failed, so the agent is leaving the call")
             ctx.shutdown(reason="voice model failed")
 
+    # A fixed participant_identity makes room IO read the local participant at
+    # start, which only exists once the room is joined.
+    await ctx.connect()
     await session.start(
         agent=(OperatorAgent if operator else DefaultAgent)(
             customer_id, email, operator, call_key, caller_name[:120], company[:160]
